@@ -4,13 +4,12 @@ import { parse } from 'yaml'
 
 import { changePrefix } from './branch'
 import { countTempTableRows, parsePlan, parseSpecGaps } from './plan'
+import { DEFAULT_AREAS } from './profile'
 import { parseTasks } from './tasks'
-import { REPO_IDS, type IAcceptance, type IChangeState, type TPlansLocation, type TRepoId } from './types'
+import { type IAcceptance, type IChangeState, type TPlansLocation, type TRepoId } from './types'
 
 const SPEC_CHANGES = join('openspec', 'changes')
 const DESIGN_CHANGES = join('docs', 'changes')
-/** Настройки процесса в корне кодового репо; общий файл с плагином cex-sdd. */
-export const PROJECT_CONFIG_FILE = '.cex-sdd.yaml'
 
 export interface IChangeInfo {
   name: string
@@ -64,8 +63,13 @@ function readYaml(path: string): Record<string, unknown> | null {
   }
 }
 
-function toAreas(raw: unknown): TRepoId[] {
-  return Array.isArray(raw) ? raw.filter((a): a is TRepoId => (REPO_IDS as readonly string[]).includes(String(a))) : []
+/** Области из `.openspec.yaml`: только имена из профиля проекта, иначе старый набор CryptoExch. */
+export function toAreas(raw: unknown, allowed: string[] = Object.keys(DEFAULT_AREAS)): TRepoId[] {
+  return Array.isArray(raw)
+    ? raw
+        .filter((area): area is string => typeof area === 'string' && area.trim().length > 0)
+        .filter((area) => allowed.includes(area))
+    : []
 }
 
 /** Имена активных changes в подключённой спеке (без архива). */
@@ -123,7 +127,7 @@ export function findChangeByTaskKey(root: string, key: string): string | null {
 /**
  * Какой change относится к этой ветке. Порядок, от надёжного к догадке:
  * выбор вручную → ключ подзадачи в tasks.md → имя change начинается с ключа ветки →
- * ветка меняет docs/changes/<change>/ (после первого /cex-sdd:apply).
+ * ветка меняет docs/changes/<change>/ (после первого /sdd:apply).
  */
 export function resolveChangeName(
   root: string,
@@ -171,6 +175,10 @@ export interface IReadStateInput {
   repoId?: TRepoId | null
   /** Настройка sddFlow.plansLocation: auto, code или spec. */
   plansSetting?: string
+  /** flow.design профиля проекта: где план по умолчанию, если настройка auto. */
+  profilePlans?: TPlansLocation | null
+  /** Области профиля: affected_areas вне списка считаются опечаткой. */
+  areas?: string[]
 }
 
 /** Каталог change в спеке (активный или в архиве) относительно корня проекта. */
@@ -184,8 +192,8 @@ export function specPlansDir(specDir: string, repoId: TRepoId): string {
 }
 
 /**
- * Где лежит план. Порядок: настройка sddFlow.plansLocation → `plans:` в .cex-sdd.yaml →
- * есть ли у change каталог plans/<repoId>/ в спеке → кодовый репо.
+ * Где лежит план. Порядок: настройка sddFlow.plansLocation → flow.design из профиля проекта
+ * (.sdd/project.json) → есть ли у change каталог plans/<repoId>/ в спеке → кодовый репо.
  * План в спеке без известного репозитория найти нельзя — тогда кодовый репо.
  */
 export function resolvePlansLocation(
@@ -193,11 +201,11 @@ export function resolvePlansLocation(
   specDir: string | null,
   repoId: TRepoId | null | undefined,
   setting = 'auto',
+  profilePlans: TPlansLocation | null = null,
 ): TPlansLocation {
   if (!specDir || !repoId) return 'code'
   if (setting === 'code' || setting === 'spec') return setting
-  const configured = readYaml(join(root, PROJECT_CONFIG_FILE))?.plans
-  if (configured === 'code' || configured === 'spec') return configured
+  if (profilePlans) return profilePlans
   return existsSync(join(root, specPlansDir(specDir, repoId))) ? 'spec' : 'code'
 }
 
@@ -208,7 +216,7 @@ export function readChangeState(root: string, input: IReadStateInput): IChangeSt
   const specDir = found?.specDir ?? null
   const changeName = found ? input.changeName : null
 
-  const plansLocation = resolvePlansLocation(root, specDir, input.repoId, input.plansSetting)
+  const plansLocation = resolvePlansLocation(root, specDir, input.repoId, input.plansSetting, input.profilePlans ?? null)
   let designDir: string | null
   let designRoot: string | null
   if (plansLocation === 'spec' && specDir && input.repoId) {
@@ -226,7 +234,10 @@ export function readChangeState(root: string, input: IReadStateInput): IChangeSt
   const meta = specDir ? readYaml(join(root, specDir, 'meta.yaml')) : null
   const jira = typeof meta?.jira === 'string' ? meta.jira : null
   const tier = typeof meta?.tier === 'number' ? meta.tier : null
-  const areas = toAreas(specDir ? readYaml(join(root, specDir, '.openspec.yaml'))?.affected_areas : undefined)
+  const areas = toAreas(
+    specDir ? readYaml(join(root, specDir, '.openspec.yaml'))?.affected_areas : undefined,
+    input.areas ?? Object.keys(DEFAULT_AREAS),
+  )
 
   const tasksText = specDir ? readText(join(root, specDir, 'tasks.md')) : null
   const planText = designRoot ? readText(join(designRoot, 'plan.md')) : null

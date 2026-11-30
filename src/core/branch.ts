@@ -1,5 +1,3 @@
-import { REPO_IDS, type TRepoId } from './types'
-
 /** Ключ задачи трекера: `TN-130` — проект из заглавных букв и цифр, дефис, номер. */
 const ISSUE_KEY = '[A-Z][A-Z0-9]+-\\d+'
 
@@ -32,21 +30,4 @@ export function buildBranchName(key: string, slug: string, design: boolean): str
 
 export function isFixBranch(branch: string | null | undefined): boolean {
   return /^(fix|hotfix)\//.test(branch ?? '')
-}
-
-export function isRepoId(value: string): value is TRepoId {
-  return (REPO_IDS as readonly string[]).includes(value)
-}
-
-/** Какой репозиторий из affected_areas — этот проект. Подсказка: адрес origin или имя папки. */
-export function detectRepoId(hints: Array<string | null | undefined>): TRepoId | null {
-  for (const hint of hints) {
-    const text = hint?.toLowerCase()
-    if (!text) continue
-    if (text.includes('client-frontend') || text.includes('client-fe')) return 'client-fe'
-    if (text.includes('admin-frontend') || text.includes('admin-fe')) return 'admin-fe'
-    if (text.includes('qa-tests')) return 'qa-tests'
-    if (/(^|[/:_-])exchange([._/-]|$)/.test(text)) return 'exchange'
-  }
-  return null
 }

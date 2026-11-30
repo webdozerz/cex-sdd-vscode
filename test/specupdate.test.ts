@@ -43,7 +43,7 @@ const GAPS_OPEN = `## 1. Окно подтверждения
 const ids = (flow: IChangeFlow): string[] => flow.blockers.map((blocker) => blocker.id)
 const actionIds = (flow: IChangeFlow): string[] => flow.actions.map((action) => action.id)
 
-describe('правка change в OpenSpec (/cex-sdd:spec-update)', () => {
+describe('правка change в OpenSpec (/sdd:spec-update)', () => {
   it('открытое расхождение: ждёт решения, кнопки нет', async () => {
     const flow = await load({ ...SPEC_FILES, ...DESIGN_FILES, [`${DESIGN}/spec-gaps.md`]: GAPS_OPEN }, { designMerged: true })
     expect(ids(flow)).toEqual(['spec-gap-1'])
@@ -118,7 +118,7 @@ describe('buildSpecUpdatePrompt', () => {
         plansDir: DESIGN,
       }),
     ).toBe(
-      `/cex-sdd:spec-update ${CHANGE_NAME} Ключ моей задачи — TN-130 (подзадача, родитель TN-123). Решения «обновить change» без правки: №1 «Нет прав». Шаги плана смержены, в tasks.md не отмечены задачи: 2.1.`,
+      `/sdd:spec-update ${CHANGE_NAME} Ключ моей задачи — TN-130 (подзадача, родитель TN-123). Решения «обновить change» без правки: №1 «Нет прав». Шаги плана смержены, в tasks.md не отмечены задачи: 2.1.`,
     )
   })
 
@@ -132,7 +132,7 @@ describe('buildSpecUpdatePrompt', () => {
       plansLocation: 'spec',
       plansDir: PLANS,
     })
-    expect(prompt).toBe(`/cex-sdd:spec-update ${CHANGE_NAME} План и spec-gaps.md ведутся в спеке: ${PLANS}/.`)
+    expect(prompt).toBe(`/sdd:spec-update ${CHANGE_NAME} План и spec-gaps.md ведутся в спеке: ${PLANS}/.`)
   })
 })
 
@@ -168,8 +168,11 @@ describe('план в репозитории спек', () => {
     expect(flow.plan).toMatchObject({ done: 2, merged: 2 })
   })
 
-  it('.cex-sdd.yaml plans: spec без плана — подсказка про PR в спеку', async () => {
-    const flow = await load({ ...SPEC_FILES, '.cex-sdd.yaml': 'plans: spec\n' })
+  it('профиль проекта flow.design: spec без плана — подсказка про PR в спеку', async () => {
+    const flow = await load({
+      ...SPEC_FILES,
+      'vendor/openspec/.sdd/project.json': JSON.stringify({ flow: { design: 'spec' } }),
+    })
     expect(flow.plansLocation).toBe('spec')
     expect(flow.blockers.find((b) => b.id === 'no-design')?.hint).toContain('уходят PR в репозиторий спек')
   })

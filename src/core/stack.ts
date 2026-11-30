@@ -19,7 +19,7 @@ export interface IStack {
 
 /**
  * Стек веток задачи по открытым PR: цепочка от PR в develop вверх, где база каждого следующего — ветка предыдущего
- * (`/cex-sdd:apply` в режиме стека, правило `CLAUDE.md` репозитория). null — PR задачи идут каждый в develop.
+ * (`/sdd:apply` в режиме стека, правило `CLAUDE.md` репозитория). null — PR задачи идут каждый в develop.
  * belowCurrent — ветки задачи, на которых стоит текущая: если её PR ещё нет, она дописывается наверх стека.
  */
 export function buildStack(prs: IPrSteps[] | null | undefined, currentBranch: string | null, belowCurrent: string[] = []): IStack | null {

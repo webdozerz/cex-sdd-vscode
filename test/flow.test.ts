@@ -102,10 +102,10 @@ describe('стопперы', () => {
     expect(flow.blockers[0].todo).toContain('no-spec')
   })
 
-  it('нет design.md — предупреждение и подсказка про /cex-sdd:apply', async () => {
+  it('нет design.md — предупреждение и подсказка про /sdd:apply', async () => {
     const flow = await load({ ...SPEC_FILES })
     expect(blockerIds(flow)).toEqual(['no-design'])
-    expect(flow.next).toContain('/cex-sdd:apply')
+    expect(flow.next).toContain('/sdd:apply')
     expect(statusOf(flow, 'design')).toBe('current')
     expect(flow.actions[0]).toMatchObject({ id: 'continue', label: 'Спроектировать и спланировать', primary: true })
   })

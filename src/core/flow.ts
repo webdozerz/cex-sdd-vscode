@@ -3,7 +3,7 @@ import type { ISpecsSync } from './specsync'
 import { BASE_BRANCH, type IStack } from './stack'
 import { isFixBranch } from './branch'
 import { specUpdateGaps } from './plan'
-import { MIN_PLUGIN_VERSION, PLUGIN_NAME, PLUGIN_OK, type IPluginStatus } from './plugin'
+import { CORE_PLUGIN, PLUGIN_OK, type IPluginStatus } from './plugin'
 import type {
   IAction,
   IBlocker,
@@ -42,7 +42,7 @@ const ACTION_PICK_CHANGE: IAction = { id: 'pick-change', label: 'Выбрать 
 interface IFlowContext {
   repoId: TRepoId | null
   branch: string | null
-  /** Состояние плагина cex-sdd; по умолчанию считается исправным. */
+  /** Состояние плагинов sdd и проекта; по умолчанию считается исправным. */
   plugin?: IPluginStatus
   /** В ветке задачи есть изменения относительно develop. */
   branchActive?: boolean
@@ -130,7 +130,7 @@ function tempExceptionBlockers(state: IChangeState): IBlocker[] {
 
 /**
  * Задачи своей группы tasks.md, которые пора отметить в OpenSpec: все шаги раздела плана «tasks.md N.M» смержены,
- * а в спеке задача не отмечена. Без отметок change не архивируется; отмечает лид скиллом /cex-sdd:spec-update.
+ * а в спеке задача не отмечена. Без отметок change не архивируется; отмечает лид скиллом /sdd:spec-update.
  */
 export function tasksToTick(state: IChangeState, repoId: TRepoId | null): string[] {
   const group = findGroup(state, repoId)
@@ -449,7 +449,7 @@ function computeNext(
   if (firstError) return `Снять стоппер: ${firstError.title}`
   if (state.archived) return 'Change в архиве, работа завершена'
   if (state.acceptance.accepted) return 'Приёмка пройдена, change ждёт архивации'
-  if (!state.hasDesign) return 'Спроектировать: /cex-sdd:apply напишет design.md и plan.md и спросит согласия'
+  if (!state.hasDesign) return 'Спроектировать: /sdd:apply напишет design.md и plan.md и спросит согласия'
   if (needsDesignPr(state) && state.designMerged === false) {
     return isSpecPlans(state)
       ? 'Открыть PR с дизайном в репозиторий спек, дождаться мержа и обновить спеки'
@@ -470,7 +470,7 @@ function computeNext(
   const waiting = [...new Set(planSteps.filter((step) => step.state === 'review').map((step) => step.branch))]
   if (waiting.length > 0) return `Все шаги взяты в работу, ждут мержа PR: ${waiting.join(', ')}`
   const unticked = tasksToTick(state, ctx.repoId)
-  if (unticked.length > 0) return `Отметить сданные задачи в tasks.md OpenSpec (${unticked.join(', ')}): лид, /cex-sdd:spec-update`
+  if (unticked.length > 0) return `Отметить сданные задачи в tasks.md OpenSpec (${unticked.join(', ')}): лид, /sdd:spec-update`
   if (isCodeDone(state)) return `Открыть PR в develop: заголовок «${state.key}: …», метка ai-assisted`
   return null
 }
@@ -502,7 +502,10 @@ function computeActions(state: IChangeState, ctx: IFlowContext, blockers: IBlock
   return actions
 }
 
-/** Стоппер про плагин: без него нет команд /cex-sdd:*, на которых держатся «Спроектировать», «Продолжить» и spec-gap. */
+/**
+ * Стоппер про плагин: без ядра sdd нет команд /sdd:*, на которых держатся «Спроектировать»,
+ * «Продолжить» и spec-gap; без плагина проекта нет скиллов репозиториев.
+ */
 export function pluginBlockers(plugin: IPluginStatus = PLUGIN_OK): IBlocker[] {
   const action = (label: string): IAction => ({ id: 'install-plugin', label })
   switch (plugin.state) {
@@ -511,10 +514,21 @@ export function pluginBlockers(plugin: IPluginStatus = PLUGIN_OK): IBlocker[] {
         {
           id: 'plugin-missing',
           severity: 'error',
-          title: `Не установлен плагин ${PLUGIN_NAME}`,
-          hint: 'Без него не работают кнопки, которые запускают агента: /cex-sdd:apply, /cex-sdd:spec-gap, /cex-sdd:spec-update',
+          title: `Не установлен плагин ${CORE_PLUGIN}`,
+          hint: 'Без него не работают кнопки, которые запускают агента: /sdd:apply, /sdd:spec-gap, /sdd:spec-update',
           todo: 'Нажмите «Установить плагин» — команды выполнятся в терминале. Затем Reload Window',
-          action: action(`Установить плагин ${PLUGIN_NAME}`),
+          action: action(`Установить плагин ${CORE_PLUGIN}`),
+        },
+      ]
+    case 'project-missing':
+      return [
+        {
+          id: 'project-plugin-missing',
+          severity: 'warning',
+          title: `Не установлен плагин проекта ${plugin.project?.name ?? ''}`,
+          hint: 'Ядро sdd работает, но скиллов репозиториев проекта нет: агент не знает, в каком репо что менять',
+          todo: 'Нажмите «Установить плагин проекта» — команды выполнятся в терминале. Затем Reload Window',
+          action: action(`Установить плагин проекта ${plugin.project?.name ?? ''}`),
         },
       ]
     case 'disabled':
@@ -522,10 +536,10 @@ export function pluginBlockers(plugin: IPluginStatus = PLUGIN_OK): IBlocker[] {
         {
           id: 'plugin-disabled',
           severity: 'error',
-          title: `Плагин ${PLUGIN_NAME} отключён`,
-          hint: 'Команды /cex-sdd:* недоступны, пока плагин выключен в настройках Claude Code',
+          title: `Плагин ${CORE_PLUGIN} отключён`,
+          hint: 'Команды /sdd:* недоступны, пока плагин выключен в настройках Claude Code',
           todo: 'Нажмите «Включить плагин», затем Reload Window',
-          action: action(`Включить плагин ${PLUGIN_NAME}`),
+          action: action(`Включить плагин ${CORE_PLUGIN}`),
         },
       ]
     case 'outdated':
@@ -533,12 +547,12 @@ export function pluginBlockers(plugin: IPluginStatus = PLUGIN_OK): IBlocker[] {
         {
           id: 'plugin-outdated',
           severity: 'warning',
-          title: `Плагин ${PLUGIN_NAME} ${plugin.version ?? ''} устарел (нужна ${MIN_PLUGIN_VERSION} или новее)`,
+          title: `Плагин ${CORE_PLUGIN} ${plugin.version ?? ''} устарел`,
           hint: plugin.scope
             ? `В этом проекте действует установка плагина для проекта (scope ${plugin.scope}), и устарела именно она — обновление для пользователя её не заменяет`
-            : 'В старых версиях нет /cex-sdd:spec-update (правка change и отметка задач в OpenSpec)',
+            : 'Маркетплейс crypton знает версию новее установленной, или она старше минимальной: в старых ядрах нет /sdd:spec-update',
           todo: `Нажмите «Обновить плагин»${plugin.scope ? ` — обновится установка этого проекта (--scope ${plugin.scope})` : ''}. Затем Reload Window`,
-          action: action(`Обновить плагин ${PLUGIN_NAME}`),
+          action: action(`Обновить плагин ${CORE_PLUGIN}`),
         },
       ]
     default:
@@ -547,9 +561,10 @@ export function pluginBlockers(plugin: IPluginStatus = PLUGIN_OK): IBlocker[] {
 }
 
 const PLUGIN_ACTION_LABEL: Partial<Record<IPluginStatus['state'], string>> = {
-  missing: `Установить плагин ${PLUGIN_NAME}`,
-  disabled: `Включить плагин ${PLUGIN_NAME}`,
-  outdated: `Обновить плагин ${PLUGIN_NAME}`,
+  missing: `Установить плагин ${CORE_PLUGIN}`,
+  disabled: `Включить плагин ${CORE_PLUGIN}`,
+  outdated: `Обновить плагин ${CORE_PLUGIN}`,
+  'project-missing': 'Установить плагин проекта',
 }
 
 /** Добавляет кнопку починки плагина. Если плагина нет совсем, она главная, а остальные кнопки перестают быть главными. */

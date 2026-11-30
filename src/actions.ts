@@ -8,6 +8,7 @@ import { buildBranchName, slugFromChange } from './core/branch'
 import { listChanges, type IChangeInfo } from './core/change'
 import type { IGitProbe } from './core/model'
 import { MIN_PLUGIN_VERSION, PLUGIN_ID, readPluginStatus } from './core/plugin'
+import { readProfile } from './core/profile'
 import { bumpSpecsCommand, initSpecsCommand, specSubmodulePath, syncSpecsCommand, verifyCommand } from './core/repoinfo'
 import { chainCommands, detectShellKind, shellQuote, type TShellKind } from './core/shell'
 import { buildSpecUpdatePrompt } from './core/specupdate'
@@ -61,13 +62,18 @@ async function openClaude(root: string, prompt: string): Promise<void> {
   void vscode.window.showInformationMessage('Запрос скопирован в буфер: вставьте его в Claude Code в терминале и отправьте.')
 }
 
-/** Установка, включение или обновление плагина cex-sdd: команды из состояния плагина, в терминале и после подтверждения. */
+/** Плагин проекта из профиля (.sdd/project.json): его и ставим, ядро sdd придёт зависимостью. */
+function projectPluginOf(root: string): string | null {
+  return readProfile(root)?.project ?? null
+}
+
+/** Установка, включение или обновление плагинов sdd и проекта: команды из состояния плагина, в терминале и после подтверждения. */
 export async function installPlugin(deps: IActionDeps): Promise<void> {
-  const status = readPluginStatus(homedir(), deps.root)
+  const status = readPluginStatus(homedir(), deps.root, projectPluginOf(deps.root))
   if (status.commands.length === 0) {
     void vscode.window.showInformationMessage(
       status.state === 'ok'
-        ? `Плагин ${PLUGIN_ID}${status.version ? ` ${status.version}` : ''} установлен и включён.`
+        ? `Плагины ${PLUGIN_ID}${status.version ? ` ${status.version}` : ''} и проекта установлены и включены.`
         : 'Не удалось определить состояние плагина: проверьте командой claude plugin list.',
     )
     return
@@ -76,7 +82,7 @@ export async function installPlugin(deps: IActionDeps): Promise<void> {
     'Выполнить в терминале?',
     {
       modal: true,
-      detail: `${status.commands.join('\n')}\n\nПлагин ставится на уровне пользователя и добавляет хук, который блокирует запись в сабмодуль спек. После установки перезагрузите окно (Developer: Reload Window).`,
+      detail: `${status.commands.join('\n')}\n\nПлагин проекта ставится на уровне пользователя, ядро sdd и модули стека приходят его зависимостями; хук блокирует запись в сабмодуль спек. После установки перезагрузите окно (Developer: Reload Window).`,
     },
     'Выполнить',
   )
@@ -84,15 +90,24 @@ export async function installPlugin(deps: IActionDeps): Promise<void> {
 }
 
 /**
- * Перед командами /cex-sdd:*: без плагина они не существуют. false — запуск отменён.
- * requireCurrent — команда появилась в MIN_PLUGIN_VERSION (spec-update), в устаревшем плагине её нет.
+ * Перед командами /sdd:*: без ядра они не существуют, без плагина проекта у агента нет скиллов репозиториев.
+ * false — запуск отменён.
+ * requireCurrent — команда появилась в MIN_PLUGIN_VERSION (spec-update), в устаревшем ядре её нет.
  */
 async function ensurePlugin(deps: IActionDeps, requireCurrent = false): Promise<boolean> {
-  const status = readPluginStatus(homedir(), deps.root)
+  const status = readPluginStatus(homedir(), deps.root, projectPluginOf(deps.root))
   if (status.state === 'outdated' && requireCurrent) {
     const choice = await vscode.window.showWarningMessage(
-      `Плагин cex-sdd ${status.version ?? ''} устарел: /cex-sdd:spec-update есть с ${MIN_PLUGIN_VERSION}.`,
+      `Плагин sdd ${status.version ?? ''} устарел: /sdd:spec-update есть с ${MIN_PLUGIN_VERSION}.`,
       'Обновить',
+    )
+    if (choice) await installPlugin(deps)
+    return false
+  }
+  if (status.state === 'project-missing') {
+    const choice = await vscode.window.showWarningMessage(
+      `Не установлен плагин проекта ${status.project?.name ?? ''}: у агента нет скиллов репозиториев.`,
+      'Установить',
     )
     if (choice) await installPlugin(deps)
     return false
@@ -100,16 +115,16 @@ async function ensurePlugin(deps: IActionDeps, requireCurrent = false): Promise<
   if (status.state !== 'missing' && status.state !== 'disabled') return true
   const verb = status.state === 'missing' ? 'Установить' : 'Включить'
   const choice = await vscode.window.showWarningMessage(
-    `Плагин cex-sdd ${status.state === 'missing' ? 'не установлен' : 'отключён'}: без него нет команд /cex-sdd:apply и /cex-sdd:spec-gap.`,
+    `Плагин sdd ${status.state === 'missing' ? 'не установлен' : 'отключён'}: без него нет команд /sdd:apply и /sdd:spec-gap.`,
     verb,
   )
   if (choice) await installPlugin(deps)
   return false
 }
 
-/** `/cex-sdd:apply <change>`; если ключ разработчика отличается от ключа change, просит агента использовать его. */
+/** `/sdd:apply <change>`; если ключ разработчика отличается от ключа change, просит агента использовать его. */
 export function buildApplyPrompt(change: string, key: string, jira: string | null): string {
-  const base = `/cex-sdd:apply ${change}`
+  const base = `/sdd:apply ${change}`
   return key && jira && key.toUpperCase() !== jira.toUpperCase()
     ? `${base} Ключ моей задачи — ${key} (подзадача, родитель ${jira}): используй ${key} в имени ветки, коммитах и заголовке PR.`
     : base
@@ -195,7 +210,7 @@ export async function pickChangeManually(deps: IActionDeps): Promise<void> {
   deps.refresh()
 }
 
-/** Мастер: выбрать change → ключ → slug → создать ветку от origin/develop → запустить /cex-sdd:apply. */
+/** Мастер: выбрать change → ключ → slug → создать ветку от origin/develop → запустить /sdd:apply. */
 export async function startTask(deps: IActionDeps): Promise<void> {
   if (!(await ensurePlugin(deps))) return
   const info = await pickChange(deps, 'Какой change реализуем?')
@@ -223,7 +238,7 @@ export async function startTask(deps: IActionDeps): Promise<void> {
   const branch = buildBranchName(key.trim(), slug, design)
 
   const confirm = await vscode.window.showInformationMessage(
-    `Создать ветку ${branch} от origin/develop и запустить /cex-sdd:apply ${info.name}?`,
+    `Создать ветку ${branch} от origin/develop и запустить /sdd:apply ${info.name}?`,
     {
       modal: true,
       detail: design
@@ -248,7 +263,7 @@ export async function startTask(deps: IActionDeps): Promise<void> {
   await openClaude(deps.root, buildApplyPrompt(info.name, key.trim().toUpperCase(), info.jira))
 }
 
-/** Продолжить change: тот же /cex-sdd:apply, агент сам смотрит на состояние (дизайн, план, код). */
+/** Продолжить change: тот же /sdd:apply, агент сам смотрит на состояние (дизайн, план, код). */
 export async function continueChange(deps: IActionDeps): Promise<void> {
   if (!(await ensurePlugin(deps))) return
   const model = deps.getModel()
@@ -287,11 +302,11 @@ export async function reportSpecGap(deps: IActionDeps): Promise<void> {
     prompt: 'Коротко: где спека неполная или противоречит коду. Агент оформит запись в spec-gaps.md.',
   })
   if (!description?.trim()) return
-  await openClaude(deps.root, `/cex-sdd:spec-gap ${description.trim()}`)
+  await openClaude(deps.root, `/sdd:spec-gap ${description.trim()}`)
 }
 
 /**
- * Правка change в OpenSpec скиллом /cex-sdd:spec-update: решения тимлида по spec-gap и отметка сданных задач.
+ * Правка change в OpenSpec скиллом /sdd:spec-update: решения тимлида по spec-gap и отметка сданных задач.
  * Расширение ничего не пушит само: скилл работает в отдельном клоне OpenSpec и ждёт согласия на правку.
  */
 export async function updateSpec(deps: IActionDeps): Promise<void> {
@@ -310,7 +325,7 @@ export async function updateSpec(deps: IActionDeps): Promise<void> {
     'Обновить change в OpenSpec?',
     {
       modal: true,
-      detail: `${what.length ? `Внести: ${what.join('; ')}.\n\n` : ''}/cex-sdd:spec-update готовит правку change ${model.changeName} в отдельном клоне OpenSpec (сабмодуль не трогается), показывает, что внесёт, и ждёт вашего согласия; PR — через Gate 1. Нужно право записи в OpenSpec — оно у лидов; без него агент подготовит текст правки для лида.\n\n${VULNERABILITY_DETAIL}`,
+      detail: `${what.length ? `Внести: ${what.join('; ')}.\n\n` : ''}/sdd:spec-update готовит правку change ${model.changeName} в отдельном клоне OpenSpec (сабмодуль не трогается), показывает, что внесёт, и ждёт вашего согласия; PR — через Gate 1. Нужно право записи в OpenSpec — оно у лидов; без него агент подготовит текст правки для лида.\n\n${VULNERABILITY_DETAIL}`,
     },
     'Запустить',
   )

@@ -16,11 +16,11 @@ export interface ISpecUpdateInput {
 }
 
 /**
- * `/cex-sdd:spec-update <change>` и подсказка агенту, что расширение уже нашло. Сам порядок правки
- * (клон OpenSpec, одна правка на change, проверки, PR) — в скилле плагина cex-sdd 0.7.0.
+ * `/sdd:spec-update <change>` и подсказка агенту, что расширение уже нашло. Сам порядок правки
+ * (клон OpenSpec, одна правка на change, проверки, PR) — в скилле spec-update плагина sdd.
  */
 export function buildSpecUpdatePrompt(input: ISpecUpdateInput): string {
-  const parts = [`/cex-sdd:spec-update ${input.change}`]
+  const parts = [`/sdd:spec-update ${input.change}`]
   if (input.key && input.jira && input.key.toUpperCase() !== input.jira.toUpperCase()) {
     parts.push(`Ключ моей задачи — ${input.key} (подзадача, родитель ${input.jira}).`)
   }

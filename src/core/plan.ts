@@ -14,11 +14,11 @@ const SPEC_UPDATE_RE = /обновить\s+change/i
  * поэтому без скобок заглушкой считается только слово целиком.
  */
 const PENDING_DECISION_RE = /^_*\(\s*(?:заполняет\s+)?тимлид[^)]*\)_*|^_*тимлид_*$/i
-/** Ссылка на правку change: «→ OpenSpec #42» в «Решении» (/cex-sdd:spec-update) или адрес PR в CryptoExch/OpenSpec. */
+/** Ссылка на правку change: «→ OpenSpec #42» в «Решении» (/sdd:spec-update) или адрес PR в CryptoExch/OpenSpec. */
 const SPEC_PR_RE = /OpenSpec(?:\s*#|\/pull\/)(\d+)/i
 
 /**
- * docs/changes/<change>/plan.md (создаёт и ведёт /cex-sdd:apply):
+ * docs/changes/<change>/plan.md (создаёт и ведёт /sdd:apply):
  *
  *   ## tasks.md 1.1 — <текст задачи>
  *   - [ ] <шаг> — проверка: <тест или команда>
@@ -60,9 +60,9 @@ export function parsePlan(markdown: string): IPlan {
 }
 
 /**
- * spec-gaps.md (создаёт /cex-sdd:spec-gap): записи `## N. <кратко>` с полями «Блокирует» и «Решение».
+ * spec-gaps.md (создаёт /sdd:spec-gap): записи `## N. <кратко>` с полями «Блокирует» и «Решение».
  * «Решение» заполняет тимлид; пока там шаблон в <…> или «_(тимлид)_» — расхождение открыто.
- * /cex-sdd:spec-update дописывает к решению ссылку на правку change: «→ OpenSpec #42».
+ * /sdd:spec-update дописывает к решению ссылку на правку change: «→ OpenSpec #42».
  */
 export function parseSpecGaps(markdown: string): ISpecGap[] {
   const gaps: ISpecGap[] = []
@@ -102,7 +102,7 @@ export function parseSpecGaps(markdown: string): ISpecGap[] {
   return gaps
 }
 
-/** Расхождения, решения по которым лид вносит в change (/cex-sdd:spec-update): «обновить change», ссылки на правку нет. */
+/** Расхождения, решения по которым лид вносит в change (/sdd:spec-update): «обновить change», ссылки на правку нет. */
 export function specUpdateGaps(gaps: ISpecGap[]): ISpecGap[] {
   return gaps.filter((gap) => gap.resolved && gap.needsSpecUpdate && gap.specPr === null)
 }

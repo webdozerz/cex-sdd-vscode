@@ -4,9 +4,9 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import * as vscode from 'vscode'
 
 import { handleAction, installPlugin, pickChangeManually, startTask, type IActionDeps } from './actions'
-import { detectRepoId, isRepoId } from './core/branch'
 import { loadFlowModel } from './core/model'
 import { readPluginStatus } from './core/plugin'
+import { areasOf, detectArea, readProfile } from './core/profile'
 import { createSerialRunner } from './core/serial'
 import type { TFlowModel } from './core/types'
 import { watchGit } from './git'
@@ -53,7 +53,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         getBranch: () => git?.read().branch ?? null,
         getRepoId: () => {
           const setting = vscode.workspace.getConfiguration('sddFlow').get<string>('repoId', 'auto')
-          return isRepoId(setting) ? setting : detectRepoId([git?.read().remoteUrl, basename(root)])
+          const areas = areasOf(readProfile(root))
+          return setting in areas ? setting : detectArea(areas, [git?.read().remoteUrl, basename(root)])
         },
         remember: (branch, changeName) => context.workspaceState.update(`${OVERRIDE_PREFIX}${branch}`, changeName),
         refresh: () => void refresh(),
@@ -76,6 +77,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const overrideChange = info.branch
       ? (context.workspaceState.get<string>(`${OVERRIDE_PREFIX}${info.branch}`) ?? null)
       : null
+    const profile = readProfile(root)
     return loadFlowModel({
       root,
       branch: info.branch,
@@ -84,7 +86,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       plansSetting: vscode.workspace.getConfiguration('sddFlow').get<string>('plansLocation', 'auto'),
       overrideChange,
       git: createGitProbe(root),
-      plugin: readPluginStatus(homedir(), root),
+      plugin: readPluginStatus(homedir(), root, profile?.project ?? null),
+      profile,
     })
   }
 
@@ -120,14 +123,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     git = await watchGit(folder.uri, scheduleRefresh)
     context.subscriptions.push(git)
 
-    for (const pattern of ['docs/changes/**', 'openspec/changes/**', '.cex-sdd.yaml']) {
+    for (const pattern of ['docs/changes/**', 'openspec/changes/**', '**/.sdd/project.json']) {
       const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, pattern))
       watcher.onDidCreate(scheduleRefresh)
       watcher.onDidChange(scheduleRefresh)
       watcher.onDidDelete(scheduleRefresh)
       context.subscriptions.push(watcher)
     }
-    // Установка или обновление плагина cex-sdd в терминале: панель обновляется сразу, а не по опросу.
+    // Установка или обновление плагинов sdd и проекта в терминале: панель обновляется сразу, а не по опросу.
     const pluginsWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(vscode.Uri.file(join(homedir(), '.claude', 'plugins')), 'installed_plugins.json'),
     )

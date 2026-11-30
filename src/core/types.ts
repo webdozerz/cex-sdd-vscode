@@ -1,9 +1,8 @@
 import type { IAiReview } from './aireview'
 import type { IStack } from './stack'
 
-export const REPO_IDS = ['exchange', 'client-fe', 'admin-fe', 'qa-tests'] as const
-
-export type TRepoId = (typeof REPO_IDS)[number]
+/** Область проекта — имя репозитория из профиля (`exchange`, `client-fe`, `admin-fe`, `qa-tests`). */
+export type TRepoId = string
 
 export type TStepId = 'spec' | 'design' | 'code' | 'pr' | 'dev' | 'rc' | 'acceptance' | 'archive'
 
@@ -203,7 +202,7 @@ export interface IChangeFlow {
   plansLocation: TPlansLocation
   /** Каталог плана и журнала расхождений относительно корня проекта. */
   plansDir: string | null
-  /** Что лид вносит в OpenSpec скиллом /cex-sdd:spec-update. */
+  /** Что лид вносит в OpenSpec скиллом /sdd:spec-update. */
   specUpdate: {
     /** Расхождения с решением «обновить change» без ссылки на правку. */
     gaps: Array<{ n: string; title: string }>

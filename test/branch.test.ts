@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  buildBranchName,
-  changePrefix,
-  detectRepoId,
-  isFixBranch,
-  parseIssueKey,
-  slugFromChange,
-} from '../src/core/branch'
+import { buildBranchName, changePrefix, isFixBranch, parseIssueKey, slugFromChange } from '../src/core/branch'
+import { DEFAULT_AREAS, areasOf, detectArea, readProfile } from '../src/core/profile'
 import { bumpSpecsCommand, initSpecsCommand, specSubmodulePath, verifyCommand } from '../src/core/repoinfo'
 import { cleanupProjects, makeProject } from './fixtures'
 import { afterEach } from 'vitest'
@@ -49,19 +43,68 @@ describe('имена', () => {
   })
 })
 
-describe('detectRepoId', () => {
+describe('detectArea', () => {
   it.each([
     ['git@github.com:CryptoExch/client-frontend-v2.git', 'client-fe'],
     ['https://github.com/CryptoExch/admin-frontend-v2', 'admin-fe'],
     ['https://github.com/CryptoExch/exchange.git', 'exchange'],
     ['/Users/me/work/exchange', 'exchange'],
+    ['qa-tests', 'qa-tests'],
     ['https://github.com/CryptoExch/OpenSpec.git', null],
   ])('%s → %s', (hint, expected) => {
-    expect(detectRepoId([hint])).toBe(expected)
+    expect(detectArea(DEFAULT_AREAS, [hint])).toBe(expected)
   })
 
   it('берёт первую подсказку, которая что-то даёт', () => {
-    expect(detectRepoId([null, 'Rao-Platform-v2', 'client-frontend-v2'])).toBe('client-fe')
+    expect(detectArea(DEFAULT_AREAS, [null, 'Rao-Platform-v2', 'client-frontend-v2'])).toBe('client-fe')
+  })
+
+  it('короткая подсказка без совпадения ничего не выбирает', () => {
+    expect(detectArea(DEFAULT_AREAS, ['fe'])).toBeNull()
+  })
+})
+
+describe('профиль проекта .sdd/project.json', () => {
+  const PROFILE_PATH = 'vendor/openspec/.sdd/project.json'
+
+  const PROJECT = JSON.stringify({
+    project: 'cryptoexch',
+    org: 'CryptoExch',
+    spec_repo: 'OpenSpec',
+    jira: { projects: ['SE'], example: 'SE-123' },
+    flow: { design: 'code', archive: 'archive' },
+    areas: {
+      exchange: { repo: 'exchange', branch: 'develop', stack: 'stack-node', role: 'backend' },
+      'client-fe': { repo: 'client-frontend-v2', branch: 'develop', stack: 'stack-vue', role: 'frontend' },
+    },
+  })
+
+  it('читает проектный плагин, области и flow.design', () => {
+    const root = makeProject({ [PROFILE_PATH]: PROJECT })
+    const read = readProfile(root)
+    expect(read).toMatchObject({ project: 'cryptoexch', plansLocation: 'code', jiraProjects: ['SE'] })
+    expect(Object.keys(areasOf(read))).toEqual(['exchange', 'client-fe'])
+  })
+
+  it('flow.design: spec — план в спеке; без профиля null', () => {
+    const root = makeProject({ [PROFILE_PATH]: JSON.stringify({ flow: { design: 'spec' } }) })
+    expect(readProfile(root)?.plansLocation).toBe('spec')
+    expect(readProfile(makeProject({}))).toBeNull()
+  })
+
+  it('свои области проекта: репозиторий из профиля находит свою область', () => {
+    const root = makeProject({
+      [PROFILE_PATH]: JSON.stringify({ areas: { web: { repo: 'cryptoexch-web', branch: 'main' } } }),
+    })
+    const areas = areasOf(readProfile(root))
+    expect(detectArea(areas, ['git@github.com:CryptoExch/cryptoexch-web.git'])).toBe('web')
+    expect(Object.keys(areas)).toEqual(['web'])
+  })
+
+  it('битый профиль не ломает расширение: старый набор областей', () => {
+    const read = readProfile(makeProject({ [PROFILE_PATH]: '{ не json' }))
+    expect(read).toBeNull()
+    expect(Object.keys(areasOf(read))).toEqual(['exchange', 'client-fe', 'admin-fe', 'qa-tests'])
   })
 })
 

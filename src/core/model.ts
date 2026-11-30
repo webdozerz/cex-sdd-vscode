@@ -2,10 +2,11 @@ import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 import { AI_REVIEW_WORKFLOW_FILE, aiReviewStatus, type IPrInfo } from './aireview'
-import { detectRepoId, isRepoId, parseIssueKey } from './branch'
+import { parseIssueKey } from './branch'
 import { changeSpecDir, readChangeState, resolveChangeName, resolvePlansLocation } from './change'
 import { buildFlow, noKeyActions, pluginBlockers } from './flow'
 import type { IPluginStatus } from './plugin'
+import { areasOf, detectArea, readProfile, type IProjectProfile } from './profile'
 import type { ISpecsSync } from './specsync'
 import { mergePlan, type IPlanSources } from './planmerge'
 import { buildStack, type IStack } from './stack'
@@ -41,15 +42,17 @@ export interface ILoadModelInput {
   root: string
   branch: string | null
   remoteUrl: string | null
-  /** Значение настройки sddFlow.repoId: auto или id репозитория. */
+  /** Значение настройки sddFlow.repoId: auto или имя области из профиля проекта. */
   repoSetting: string
   /** Change, выбранный вручную или в мастере для этой ветки. */
   overrideChange: string | null
   git?: IGitProbe
-  /** Состояние плагина cex-sdd (см. readPluginStatus); не задано — считается исправным. */
+  /** Состояние плагинов sdd и проекта (см. readPluginStatus); не задано — считается исправным. */
   plugin?: IPluginStatus
   /** Настройка sddFlow.plansLocation: auto, code или spec. */
   plansSetting?: string
+  /** Профиль проекта из спек-репозитория: области и flow.design. */
+  profile?: IProjectProfile | null
 }
 
 export async function loadFlowModel(input: ILoadModelInput): Promise<TFlowModel> {
@@ -71,11 +74,15 @@ export async function loadFlowModel(input: ILoadModelInput): Promise<TFlowModel>
     }
   }
 
-  const repoId = isRepoId(input.repoSetting)
+  // Профиль читается один раз за обновление панели; явный null означает «профиля нет».
+  const profile = input.profile === undefined ? readProfile(input.root) : input.profile
+  const areas = areasOf(profile)
+  const repoId = input.repoSetting in areas
     ? input.repoSetting
-    : detectRepoId([input.remoteUrl, basename(input.root)])
+    : detectArea(areas, [input.remoteUrl, basename(input.root)])
   const specDir = resolved ? changeSpecDir(input.root, resolved.name) : null
-  const location = resolvePlansLocation(input.root, specDir, repoId, input.plansSetting)
+  const profilePlans = profile?.plansLocation ?? null
+  const location = resolvePlansLocation(input.root, specDir, repoId, input.plansSetting, profilePlans)
   const state = readChangeState(input.root, {
     key: branchKey,
     changeName: resolved?.name ?? null,
@@ -83,6 +90,8 @@ export async function loadFlowModel(input: ILoadModelInput): Promise<TFlowModel>
     designMerged: resolved && location === 'code' ? await git.isDesignMerged(resolved.name) : null,
     repoId,
     ...(input.plansSetting ? { plansSetting: input.plansSetting } : {}),
+    profilePlans,
+    areas: Object.keys(areas),
   })
   let stack: IStack | null = null
   if (state.plan && state.changeName && git.planSources) {
